@@ -27,7 +27,9 @@ pip install -r requirements.txt
 python web_app.py
 ```
 
-Abre **http://127.0.0.1:8765**. Pega la URL de un canal público, pulsa **Explorar canal** y, cuando termine la extracción, pulsa **Analizar con Codex**. Puedes limitar el número de vídeos para probar más rápido. Los análisis anteriores aparecen en la barra lateral.
+Abre **http://127.0.0.1:8765**. En la pestaña **Explorar canal**, pega la URL de un canal público y pulsa **Explorar canal**. En **Análisis**, pulsa **Analizar con Codex** para generar o volver a leer el informe. Puedes limitar el número de vídeos para probar más rápido.
+
+Cada ejecución se guarda en `output/`. La barra lateral muestra los 12 análisis más recientes; los anteriores siguen guardados y pueden consultarse en sus carpetas o archivos exportados. La selección de canal y pestaña se recuerda al recargar la página.
 
 Durante cada trabajo, la interfaz muestra la fase actual, una descripción y el tiempo transcurrido. La extracción pasa por conexión, lectura de vídeos, cálculo de métricas y exportación; Codex pasa por preparación, generación y guardado. No se muestra un porcentaje porque `yt-dlp` y Codex no informan del número total de pasos internos. Si recargas la página, la interfaz recupera el trabajo en curso mientras el servidor siga activo.
 

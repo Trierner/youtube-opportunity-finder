@@ -127,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["app.js"]:
                 return self.send(200, (STATIC / "app.js").read_bytes(), "text/javascript; charset=utf-8")
             if parts == ["api", "runs"]:
-                runs = sorted((p.name for p in OUTPUT_ROOT.glob("*") if (p / "channel_analysis.json").is_file()), reverse=True)
+                runs = [p.name for p in sorted((p for p in OUTPUT_ROOT.glob("*") if (p / "channel_analysis.json").is_file()), key=lambda p: p.stat().st_mtime, reverse=True)]
                 return self.json(200, {"runs": runs})
             if len(parts) == 3 and parts[:2] == ["api", "jobs"]:
                 with LOCK:

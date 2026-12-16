@@ -6,6 +6,19 @@ const steps = {
   codex: [['prepare', 'Preparación'], ['generate', 'Informe de Codex'], ['save', 'Guardado']]
 };
 
+function selectTab(name, focus = false, scroll = true) {
+  const explore = name === 'explore';
+  $('explore-view').hidden = !explore;
+  $('analysis-view').hidden = explore;
+  for (const [tab, selected] of [['tab-explore', explore], ['tab-analysis', !explore]]) {
+    $(tab).setAttribute('aria-selected', String(selected));
+    $(tab).tabIndex = selected ? 0 : -1;
+  }
+  sessionStorage.setItem('activeTab', name);
+  if (focus) $(`tab-${name}`).focus();
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function notice(message, error = false) {
   $('notice').textContent = message;
   $('notice').classList.toggle('error', error);
@@ -124,6 +137,9 @@ function renderMarkdown(raw) {
 function render(data) {
   $('results').hidden = false;
   $('channel-title').textContent = data.channel.title || 'Canal de YouTube';
+  $('analysis-channel').textContent = `${data.channel.title || 'Canal de YouTube'} · ${number(data.stats.video_count)} vídeos analizados`;
+  $('codex-button').disabled = !!sessionStorage.getItem('activeJob');
+  $('open-analysis').textContent = data.analysis ? 'Leer informe ↗' : 'Ir al análisis ↗';
   $('channel-link').href = safeUrl(data.channel.url);
   const stats = data.stats;
   const metrics = $('metrics');
@@ -157,20 +173,24 @@ function render(data) {
   $('report').classList.toggle('empty-report', !data.analysis);
   if (data.analysis) renderMarkdown(data.analysis);
   else $('report').innerHTML = '<span class="report-symbol">✳</span><p>Cuando tengas los datos, pulsa «Analizar con Codex» para descubrir patrones, oportunidades e ideas de contenido.</p>';
+  $('analysis-download').hidden = !data.analysis;
+  if (data.analysis) $('analysis-download').href = `/api/files/${encodeURIComponent(currentRun)}/codex_analysis.md`;
   const downloads = $('download-links');
   downloads.replaceChildren();
-  for (const filename of ['videos.csv', 'videos.xlsx', 'channel_analysis.json', 'summary.txt', 'prompt_analysis.txt', ...(data.analysis ? ['codex_analysis.md'] : [])]) {
+  for (const filename of ['videos.csv', 'videos.xlsx', 'channel_analysis.json', 'summary.txt', 'prompt_analysis.txt']) {
     const link = add(downloads, 'a', '', filename);
     link.href = `/api/files/${encodeURIComponent(currentRun)}/${filename}`;
     link.download = filename;
   }
 }
 
-async function loadRun(name) {
+async function loadRun(name, tabName = 'explore', scroll = true) {
   currentRun = name;
+  sessionStorage.setItem('selectedRun', name);
   const data = await request(`/api/runs/${encodeURIComponent(name)}`);
   render(data);
-  $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  selectTab(tabName, false, false);
+  if (scroll) $(tabName === 'analysis' ? 'analysis-view' : 'results').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function history() {
@@ -185,6 +205,18 @@ async function history() {
     button.addEventListener('click', () => loadRun(run).catch((error) => notice(error.message, true)));
   }
 }
+
+for (const name of ['explore', 'analysis']) {
+  const tab = $(`tab-${name}`);
+  tab.addEventListener('click', () => selectTab(name));
+  tab.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      selectTab(name === 'explore' ? 'analysis' : 'explore', true);
+    }
+  });
+}
+$('open-analysis').addEventListener('click', () => selectTab('analysis'));
 
 $('collect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -207,13 +239,15 @@ $('codex-button').addEventListener('click', async () => {
   $('report-state').textContent = 'Analizando…';
   try {
     await job('/api/codex', { run: currentRun }, 'codex');
-    await loadRun(currentRun);
+    await loadRun(currentRun, 'analysis');
     notice('Informe de Codex completado.');
   } catch (error) { $('report-state').textContent = 'Error'; notice(error.message, true); }
   finally { button.disabled = false; }
 });
 
 history().catch((error) => notice(error.message, true));
+const selectedRun = sessionStorage.getItem('selectedRun');
+if (selectedRun) loadRun(selectedRun, sessionStorage.getItem('activeTab') || 'explore', false).catch((error) => notice(error.message, true));
 const pending = sessionStorage.getItem('activeJob');
 if (pending) {
   const active = JSON.parse(pending);
@@ -221,7 +255,7 @@ if (pending) {
   $('progress').scrollIntoView({ behavior: 'smooth', block: 'center' });
   watchJob(active.id).then(async (name) => {
     await history();
-    await loadRun(active.kind === 'codex' ? active.run : name);
+    await loadRun(active.kind === 'codex' ? active.run : name, active.kind === 'codex' ? 'analysis' : 'explore');
     notice('Proceso completado.');
   }).catch((error) => { sessionStorage.removeItem('activeJob'); notice(error.message, true); });
 }
