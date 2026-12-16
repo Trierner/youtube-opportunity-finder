@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,6 +52,19 @@ class WebAppTest(unittest.TestCase):
         stats = build_stats(videos)
         self.assertEqual(stats["median_views"], 550.5)
         self.assertEqual(len(stats["weak_videos"]), 11)
+
+    def test_comparisons_use_capture_date_and_confirmed_format(self):
+        videos = [
+            {"title": "A", "url": "https://www.youtube.com/watch?v=abcdefghijk", "views": 100, "date": "2026-12-15", "duration_seconds": 60, "duration": "1:00"},
+            {"title": "B", "url": "https://www.youtube.com/shorts/lmnopqrstuv", "views": 300, "date": "2026-12-14", "duration_seconds": 45, "duration": "0:45"},
+            {"title": "C", "url": "https://www.youtube.com/watch?v=123456789ab", "views": 1000, "date": "2026-07-01", "duration_seconds": 600, "duration": "10:00"},
+        ]
+        stats = build_stats(videos, date(2026, 12, 16))
+        self.assertEqual(videos[0]["format"], "Breve (≤3 min)")
+        self.assertEqual(videos[1]["format"], "Shorts")
+        self.assertEqual(videos[0]["age_days"], 1)
+        self.assertEqual(stats["by_age"][0], {"label": "0–30 días", "count": 2, "median_views": 200.0})
+        self.assertEqual(len(stats["by_format"]), 3)
 
     def test_job_reports_phase_and_completion(self):
         started = threading.Event()

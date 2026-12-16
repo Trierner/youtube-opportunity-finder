@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let currentRun = null;
+let currentData = null;
 const number = (value) => new Intl.NumberFormat('es-ES').format(value ?? 0);
 const steps = {
   collect: [['connect', 'Conexión'], ['fetch', 'Lectura de vídeos'], ['prepare', 'Métricas'], ['save', 'Exportación']],
@@ -134,7 +135,83 @@ function renderMarkdown(raw) {
   }
 }
 
+function renderGroups(id, groups) {
+  const root = $(id);
+  root.replaceChildren();
+  if (!groups.length) add(root, 'p', 'comparison-note', 'No hay suficientes datos para comparar.');
+  for (const group of groups) {
+    const row = add(root, 'div', 'comparison-row');
+    const label = add(row, 'span', '', group.label);
+    add(label, 'small', '', `${group.count} ${group.count === 1 ? 'vídeo' : 'vídeos'}`);
+    add(row, 'strong', '', group.count < 5 ? 'Muestra pequeña' : `${number(group.median_views)} vistas`);
+  }
+}
+
+function renderVideoTable() {
+  if (!currentData) return;
+  const query = $('video-search').value.trim().toLocaleLowerCase('es');
+  const age = $('age-filter').value;
+  const format = $('format-filter').value;
+  const groups = new Map((currentData.stats.by_age || []).map((group) => [group.label, group]));
+  const ratio = (video) => {
+    const group = groups.get(video.age_group);
+    return group && group.count >= 5 && group.median_views > 0 && typeof video.views === 'number' ? video.views / group.median_views : null;
+  };
+  const videos = currentData.videos.filter((video) =>
+    (!query || video.title.toLocaleLowerCase('es').includes(query)) &&
+    (!age || video.age_group === age) && (!format || video.format === format)
+  );
+  const sort = $('video-sort').value;
+  videos.sort((a, b) => sort === 'date' ? (b.date || '').localeCompare(a.date || '') : sort === 'relative' ? (ratio(b) ?? -1) - (ratio(a) ?? -1) : (b.views ?? -1) - (a.views ?? -1));
+  $('video-count').textContent = `${videos.length} de ${currentData.videos.length} vídeos`;
+  const root = $('video-table');
+  root.replaceChildren();
+  if (!videos.length) {
+    const cell = add(add(root, 'tr'), 'td', '', 'No hay vídeos con estos filtros.');
+    cell.colSpan = 6;
+  }
+  for (const video of videos) {
+    const row = add(root, 'tr');
+    const link = add(add(row, 'td'), 'a', '', video.title);
+    link.href = safeUrl(video.url);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    add(row, 'td', '', video.date || 'Sin fecha');
+    add(row, 'td', '', video.age_group || 'Sin fecha');
+    add(row, 'td', '', video.format || 'Sin duración');
+    add(row, 'td', 'views-cell', typeof video.views === 'number' ? number(video.views) : 'Sin dato');
+    add(row, 'td', 'ratio-cell', ratio(video) == null ? '—' : `${new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(ratio(video))}×`);
+  }
+}
+
+function renderSummary(data) {
+  const root = $('analysis-summary');
+  root.replaceChildren();
+  let inside = false;
+  const bullets = [];
+  for (const raw of data.analysis.split('\n')) {
+    const line = raw.trim();
+    if (/^#{1,3}\s+Resumen ejecutivo/i.test(line)) { inside = true; continue; }
+    if (inside && /^#{1,3}\s+/.test(line)) break;
+    if (inside && /^[-*]\s+/.test(line)) bullets.push(line.replace(/^[-*]\s+/, ''));
+  }
+  if (bullets.length < 3) {
+    const conclusion = data.analysis.split('\n').find((line) => /^(?:\*\*)?Conclusión:/i.test(line.trim()));
+    bullets.splice(0, bullets.length,
+      `${number(data.stats.video_count)} vídeos analizados; mediana de ${number(data.stats.median_views)} visualizaciones.`,
+      `${data.stats.highlighted_videos.length} destacados y ${data.stats.weak_videos.length} con como máximo la mitad de la mediana.`,
+      conclusion ? `${conclusion.replace(/\*\*/g, '').replace(/^Conclusión:\s*/i, '').split(/\.\s+/)[0].replace(/\.$/, '')}.` : 'Compara vídeos de antigüedad y duración similares antes de aplicar estos patrones.'
+    );
+  }
+  for (const [index, bullet] of bullets.slice(0, 3).entries()) {
+    const card = add(root, 'div', 'summary-item');
+    add(card, 'span', '', `IDEA ${String(index + 1).padStart(2, '0')}`);
+    inline(add(card, 'p'), bullet);
+  }
+}
+
 function render(data) {
+  currentData = data;
   $('results').hidden = false;
   $('channel-title').textContent = data.channel.title || 'Canal de YouTube';
   $('analysis-channel').textContent = `${data.channel.title || 'Canal de YouTube'} · ${number(data.stats.video_count)} vídeos analizados`;
@@ -154,6 +231,18 @@ function render(data) {
     add(card, 'span', '', label);
     add(card, 'strong', '', number(value));
   }
+  renderGroups('age-comparison', stats.by_age || []);
+  renderGroups('format-comparison', stats.by_format || []);
+  for (const [id, groups] of [['age-filter', stats.by_age || []], ['format-filter', stats.by_format || []]]) {
+    const select = $(id);
+    select.replaceChildren();
+    add(select, 'option', '', id === 'age-filter' ? 'Todas' : 'Todos').value = '';
+    for (const group of groups) {
+      const option = add(select, 'option', '', group.label);
+      option.value = group.label;
+    }
+  }
+  renderVideoTable();
   const videos = $('top-videos');
   videos.replaceChildren();
   if (!stats.highlighted_videos.length) add(videos, 'div', 'empty-line', 'No hay vídeos que superen 3× la mediana.');
@@ -170,9 +259,11 @@ function render(data) {
   }
   $('weak-count').textContent = `${stats.weak_videos.length} vídeos con como máximo la mitad de la mediana · ${stats.videos_with_views} con datos de visualizaciones`;
   $('report-state').textContent = data.analysis ? 'Completo' : 'Pendiente';
-  $('report').classList.toggle('empty-report', !data.analysis);
-  if (data.analysis) renderMarkdown(data.analysis);
-  else $('report').innerHTML = '<span class="report-symbol">✳</span><p>Cuando tengas los datos, pulsa «Analizar con Codex» para descubrir patrones, oportunidades e ideas de contenido.</p>';
+  $('report-placeholder').hidden = !!data.analysis;
+  $('analysis-summary').hidden = !data.analysis;
+  $('report-details').hidden = !data.analysis;
+  if (data.analysis) { renderSummary(data); renderMarkdown(data.analysis); }
+  else $('report-placeholder').innerHTML = '<span class="report-symbol">✳</span><p>Pulsa «Analizar con Codex» para descubrir patrones, oportunidades e ideas de contenido.</p>';
   $('analysis-download').hidden = !data.analysis;
   if (data.analysis) $('analysis-download').href = `/api/files/${encodeURIComponent(currentRun)}/codex_analysis.md`;
   const downloads = $('download-links');
@@ -217,6 +308,7 @@ for (const name of ['explore', 'analysis']) {
   });
 }
 $('open-analysis').addEventListener('click', () => selectTab('analysis'));
+for (const id of ['video-search', 'age-filter', 'format-filter', 'video-sort']) $(id).addEventListener(id === 'video-search' ? 'input' : 'change', renderVideoTable);
 
 $('collect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -247,7 +339,12 @@ $('codex-button').addEventListener('click', async () => {
 
 history().catch((error) => notice(error.message, true));
 const selectedRun = sessionStorage.getItem('selectedRun');
-if (selectedRun) loadRun(selectedRun, sessionStorage.getItem('activeTab') || 'explore', false).catch((error) => notice(error.message, true));
+if (selectedRun) loadRun(selectedRun, sessionStorage.getItem('activeTab') || 'explore', false).catch((error) => {
+  sessionStorage.removeItem('selectedRun');
+  currentRun = null;
+  selectTab('explore', false, false);
+  notice(error.message, true);
+});
 const pending = sessionStorage.getItem('activeJob');
 if (pending) {
   const active = JSON.parse(pending);

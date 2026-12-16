@@ -9,6 +9,8 @@ Aplicación local para explorar un canal público de YouTube y convertir sus dat
 3. Muestra los resultados en una interfaz web local, permite reabrir análisis anteriores y descargar los datos.
 4. Bajo demanda, ejecuta `codex exec` sobre el resumen y la lista de vídeos. Guarda el informe como `codex_analysis.md`.
 
+En **Explorar canal** puedes buscar y filtrar todos los vídeos por antigüedad y duración, ordenarlos por vistas, fecha o rendimiento respecto a su tramo de edad, y comparar medianas entre grupos. En **Análisis** aparecen tres ideas iniciales y el informe completo se abre cuando lo necesites.
+
 Las pautas incorporadas al prompt piden separar observaciones de hipótesis, citar vídeos concretos, tener en cuenta la antigüedad y los datos ausentes, y proponer ideas originales.
 
 ## Requisitos
@@ -30,6 +32,8 @@ python web_app.py
 Abre **http://127.0.0.1:8765**. En la pestaña **Explorar canal**, pega la URL de un canal público y pulsa **Explorar canal**. En **Análisis**, pulsa **Analizar con Codex** para generar o volver a leer el informe. Puedes limitar el número de vídeos para probar más rápido.
 
 Cada ejecución se guarda en `output/`. La barra lateral muestra los 12 análisis más recientes; los anteriores siguen guardados y pueden consultarse en sus carpetas o archivos exportados. La selección de canal y pestaña se recuerda al recargar la página.
+
+Los tramos de antigüedad se calculan respecto al día de la extracción: 0–30, 31–90 y más de 90 días. La columna «Vs. su tramo» divide las vistas por la mediana del grupo y solo aparece si hay al menos cinco vídeos comparables. **Shorts** se identifica únicamente cuando la URL lo indica; los demás vídeos se agrupan como breves (hasta 3 minutos) o largos según su duración. Un grupo de menos de cinco vídeos se marca como muestra pequeña.
 
 Durante cada trabajo, la interfaz muestra la fase actual, una descripción y el tiempo transcurrido. La extracción pasa por conexión, lectura de vídeos, cálculo de métricas y exportación; Codex pasa por preparación, generación y guardado. No se muestra un porcentaje porque `yt-dlp` y Codex no informan del número total de pasos internos. Si recargas la página, la interfaz recupera el trabajo en curso mientras el servidor siga activo.
 

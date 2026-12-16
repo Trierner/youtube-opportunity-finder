@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any, Callable
@@ -260,7 +260,27 @@ def format_duration(seconds: Any) -> str | None:
     return f"{minutes}:{secs:02d}"
 
 
-def build_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
+def build_stats(videos: list[dict[str, Any]], as_of: date | None = None) -> dict[str, Any]:
+    as_of = as_of or datetime.now(timezone.utc).date()
+    for video in videos:
+        duration = video.get("duration_seconds")
+        video["format"] = (
+            "Shorts" if "/shorts/" in str(video.get("url") or "")
+            else "Breve (≤3 min)" if isinstance(duration, int) and 0 < duration <= 180
+            else "Largo (>3 min)" if isinstance(duration, int) and duration > 180
+            else "Sin duración"
+        )
+        try:
+            age = (as_of - date.fromisoformat(video["date"])).days
+        except (TypeError, ValueError, KeyError):
+            age = -1
+        video["age_days"] = age if age >= 0 else None
+        video["age_group"] = (
+            "0–30 días" if 0 <= age <= 30 else
+            "31–90 días" if age <= 90 and age >= 0 else
+            "Más de 90 días" if age > 90 else "Sin fecha"
+        )
+
     view_values = [video["views"] for video in videos if isinstance(video.get("views"), int)]
     median_views = median(view_values) if view_values else 0
     sorted_by_views = sorted(
@@ -289,7 +309,18 @@ def build_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
         "top_videos": slim_videos(top_videos),
         "highlighted_videos": slim_videos(highlighted),
         "weak_videos": slim_videos(weak),
+        "by_age": group_stats(videos, "age_group", ("0–30 días", "31–90 días", "Más de 90 días", "Sin fecha")),
+        "by_format": group_stats(videos, "format", ("Shorts", "Breve (≤3 min)", "Largo (>3 min)", "Sin duración")),
     }
+
+
+def group_stats(videos: list[dict[str, Any]], field: str, labels: tuple[str, ...]) -> list[dict[str, Any]]:
+    result = []
+    for label in labels:
+        views = [video["views"] for video in videos if video.get(field) == label and isinstance(video.get("views"), int)]
+        if views:
+            result.append({"label": label, "count": len(views), "median_views": median(views)})
+    return result
 
 
 def slim_videos(videos: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -333,7 +364,7 @@ def write_outputs(
         raise RuntimeError("Missing dependency: install pandas and openpyxl with pip.") from exc
 
     df = pd.DataFrame(videos)
-    visible_columns = ["title", "url", "date", "views", "duration", "duration_seconds"]
+    visible_columns = ["title", "url", "date", "views", "duration", "duration_seconds", "format", "age_days", "age_group"]
     export_columns = [*visible_columns, "description", "tags"]
 
     csv_path = run_dir / "videos.csv"
@@ -452,10 +483,12 @@ def build_prompt(
 REGLAS DE ANÁLISIS:
 - Distingue datos observados de hipótesis. No atribuyas causas, emociones o intención al público como hechos comprobados.
 - Las visualizaciones son una señal parcial: la antigüedad, el formato y los datos ausentes pueden alterar la comparación.
+- Compara también las medianas de los grupos de antigüedad y duración incluidos en el resumen. No presentes duración breve como Short confirmado.
 - Cita títulos y URL de vídeos concretos al justificar cada patrón. Indica cuando faltan datos suficientes.
 - Extrae estructuras reutilizables; no propongas copiar títulos o contenido literalmente.
 - Escribe como máximo 1.200 palabras con encabezados, párrafos y listas simples. No uses tablas ni emojis.
 - Si la muestra es pequeña, reduce el informe y limita las conclusiones a lo que pueda sostenerse.
+- Empieza con el encabezado "## Resumen ejecutivo" y exactamente tres viñetas con hallazgos útiles y su grado de certeza.
 
 DATOS DEL CANAL:
 {channel_json}
@@ -469,6 +502,7 @@ LISTA COMPLETA DE VIDEOS:
 ANALISIS QUE NECESITO:
 1) RENDIMIENTO GENERAL
 - Revisa la mediana de vistas del canal.
+- Compara los tramos de antigüedad y los formatos disponibles; indica cuándo hay pocos vídeos para comparar.
 - Identifica los videos destacados, usando como referencia los que tienen 3x o mas vistas que la mediana.
 - Identifica los videos flojos, usando como referencia los que tienen como máximo el 50% de la mediana.
 
