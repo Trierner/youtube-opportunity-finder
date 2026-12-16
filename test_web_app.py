@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import web_app
-from src.analyze_channel import analyze_channel
+from src.analyze_channel import analyze_channel, build_stats
 
 
 class WebAppTest(unittest.TestCase):
@@ -42,6 +42,15 @@ class WebAppTest(unittest.TestCase):
         for value in ("https://example.com/@canal", "https://www.youtube.com/watch?v=abcdefghijk"):
             with self.assertRaises(ValueError):
                 web_app.channel_url(value)
+
+    def test_stats_keep_exact_median_and_all_weak_videos(self):
+        videos = [
+            {"title": str(index), "url": "https://www.youtube.com/watch?v=abcdefghijk", "views": views, "date": None, "duration": None}
+            for index, views in enumerate([100] * 11 + [1001] * 11)
+        ]
+        stats = build_stats(videos)
+        self.assertEqual(stats["median_views"], 550.5)
+        self.assertEqual(len(stats["weak_videos"]), 11)
 
     def test_job_reports_phase_and_completion(self):
         started = threading.Event()

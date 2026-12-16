@@ -152,7 +152,7 @@ function render(data) {
     add(title, 'small', '', video.date || 'Sin fecha');
     add(row, 'strong', '', number(video.views));
   }
-  $('weak-count').textContent = `${stats.weak_videos.length} vídeos por debajo de la mitad de la mediana · ${stats.videos_with_views} con datos de visualizaciones`;
+  $('weak-count').textContent = `${stats.weak_videos.length} vídeos con como máximo la mitad de la mediana · ${stats.videos_with_views} con datos de visualizaciones`;
   $('report-state').textContent = data.analysis ? 'Completo' : 'Pendiente';
   $('report').classList.toggle('empty-report', !data.analysis);
   if (data.analysis) renderMarkdown(data.analysis);

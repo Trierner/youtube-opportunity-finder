@@ -262,7 +262,7 @@ def format_duration(seconds: Any) -> str | None:
 
 def build_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
     view_values = [video["views"] for video in videos if isinstance(video.get("views"), int)]
-    median_views = int(median(view_values)) if view_values else 0
+    median_views = median(view_values) if view_values else 0
     sorted_by_views = sorted(
         [video for video in videos if isinstance(video.get("views"), int)],
         key=lambda video: video["views"],
@@ -274,12 +274,12 @@ def build_stats(videos: list[dict[str, Any]]) -> dict[str, Any]:
         video
         for video in sorted_by_views
         if median_views and video["views"] >= median_views * 3
-    ][:10]
+    ]
     weak = [
         video
         for video in reversed(sorted_by_views)
         if median_views and video["views"] <= median_views * 0.5
-    ][:10]
+    ]
 
     return {
         "video_count": len(videos),
