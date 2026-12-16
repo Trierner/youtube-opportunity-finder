@@ -438,7 +438,15 @@ def build_prompt(
     channel_data = channel_payload(channel_info, channel_url, videos)
     channel_json = json.dumps(channel_data, ensure_ascii=False, indent=2)
 
-    return f"""Actua como un analista de canales de YouTube. Te voy a dar los datos completos de un canal. Tu trabajo es analizarlos y darme informacion util para replicar su exito.
+    return f"""Actúa como analista de contenido de YouTube. Analiza los datos proporcionados y escribe en español un informe útil para crear contenido original.
+
+REGLAS DE ANÁLISIS:
+- Distingue datos observados de hipótesis. No atribuyas causas, emociones o intención al público como hechos comprobados.
+- Las visualizaciones son una señal parcial: la antigüedad, el formato y los datos ausentes pueden alterar la comparación.
+- Cita títulos y URL de vídeos concretos al justificar cada patrón. Indica cuando faltan datos suficientes.
+- Extrae estructuras reutilizables; no propongas copiar títulos o contenido literalmente.
+- Escribe como máximo 1.200 palabras con encabezados, párrafos y listas simples. No uses tablas ni emojis.
+- Si la muestra es pequeña, reduce el informe y limita las conclusiones a lo que pueda sostenerse.
 
 DATOS DEL CANAL:
 {channel_json}
@@ -453,7 +461,7 @@ ANALISIS QUE NECESITO:
 1) RENDIMIENTO GENERAL
 - Revisa la mediana de vistas del canal.
 - Identifica los videos destacados, usando como referencia los que tienen 3x o mas vistas que la mediana.
-- Identifica los videos flojos, usando como referencia los que tienen menos del 50% de la mediana.
+- Identifica los videos flojos, usando como referencia los que tienen como máximo el 50% de la mediana.
 
 2) PATRONES DE TITULOS EXITOSOS
 - Estructuras que se repiten.
@@ -504,10 +512,20 @@ def format_prompt_value(value: Any) -> str:
 def main() -> int:
     args = parse_args()
     output_dir = Path(args.output_dir).expanduser().resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     print(f"Fetching channel data from: {args.channel_url}")
-    channel_info = fetch_channel(args.channel_url, args.limit)
+    run_dir, stats, videos = analyze_channel(args.channel_url, output_dir, args.limit)
+
+    print(f"Analyzed {len(videos)} videos.")
+    print(f"Median views: {stats['median_views']:,}")
+    print(f"Output directory: {run_dir}")
+    return 0
+
+
+def analyze_channel(
+    channel_url: str, output_dir: Path = OUTPUT_ROOT, limit: int | None = None
+) -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    channel_info = fetch_channel(channel_url, limit)
     entries = collect_entries(channel_info)
     videos = [normalize_video(entry) for entry in entries if is_video_entry(entry)]
     videos = [video for video in videos if video["url"]]
@@ -517,12 +535,8 @@ def main() -> int:
 
     stats = build_stats(videos)
     run_dir = create_run_dir(output_dir, channel_info.get("title"))
-    write_outputs(run_dir, args.channel_url, channel_info, videos, stats)
-
-    print(f"Analyzed {len(videos)} videos.")
-    print(f"Median views: {stats['median_views']:,}")
-    print(f"Output directory: {run_dir}")
-    return 0
+    write_outputs(run_dir, channel_url, channel_info, videos, stats)
+    return run_dir, stats, videos
 
 
 if __name__ == "__main__":

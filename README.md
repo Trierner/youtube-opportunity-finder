@@ -1,43 +1,84 @@
-# YouTube Opportunity Finder
+# Canal Estudio
 
-MVP CLI tool for analyzing a YouTube channel and exporting video performance files.
+Aplicación local para explorar un canal público de YouTube y convertir sus datos en un informe de contenido con Codex CLI. Combina el extractor de **YouTube Opportunity Finder** con las pautas de interpretación de **Social Content Analysis Skill**.
 
-## Setup
+## Qué hace
+
+1. Recopila metadatos de los vídeos de un canal mediante `yt-dlp`: título, URL, fecha, visualizaciones, duración, descripción y etiquetas cuando están disponibles.
+2. Calcula la mediana y la media de visualizaciones. Marca como **destacados** los vídeos con al menos 3 veces la mediana y como **flojos** los que tienen como máximo la mitad.
+3. Muestra los resultados en una interfaz web local, permite reabrir análisis anteriores y descargar los datos.
+4. Bajo demanda, ejecuta `codex exec` sobre el resumen y la lista de vídeos. Guarda el informe como `codex_analysis.md`.
+
+Las pautas incorporadas al prompt piden separar observaciones de hipótesis, citar vídeos concretos, tener en cuenta la antigüedad y los datos ausentes, y proponer ideas originales.
+
+## Requisitos
+
+- Python 3.10 o posterior.
+- [Codex CLI](https://github.com/openai/codex) instalado y con sesión iniciada, **solo si quieres generar informes con IA**. Compruébalo con `codex --version` y `codex login status`.
+- Acceso a Internet para consultar YouTube y, al generar un informe, para usar Codex.
+
+## Instalación y uso de la interfaz
 
 ```bash
-python -m venv .venv
+cd youtube-opportunity-finder
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+python web_app.py
 ```
 
-## Usage
+Abre **http://127.0.0.1:8765**. Pega la URL de un canal público, pulsa **Explorar canal** y, cuando termine la extracción, pulsa **Analizar con Codex**. Puedes limitar el número de vídeos para probar más rápido. Los análisis anteriores aparecen en la barra lateral.
+
+En ejecución directa, la web solo escucha en `127.0.0.1`; no queda expuesta en la red local. Detén el servidor con `Ctrl+C`.
+
+La app ejecuta Codex en modo de solo lectura y sin cargar la configuración personal del CLI, para que un modelo configurado para otros proyectos no bloquee el informe. Si Codex indica que el modelo no está disponible, ejecuta `codex update`.
+
+## Despliegue Docker local
+
+Esta instalación también puede ejecutarse en Docker. En el equipo de desarrollo, la configuración privada está en `local-docker/` y se excluye de Git; **no forma parte del repositorio**. Los comandos locales son:
 
 ```bash
-python analyze_channel.py "URL_DEL_CANAL"
+docker compose -f local-docker/compose.yaml up -d --build
+docker compose -f local-docker/compose.yaml down
 ```
 
-If your system does not expose `python`, use `python3` instead.
+El contenedor publica únicamente `127.0.0.1:8765` en el equipo anfitrión y monta `output/` para conservar los análisis. Incluye Codex CLI, pero obtiene la sesión de un montaje de solo lectura del archivo de autenticación local. La imagen y el repositorio no contienen credenciales ni la configuración personal de Codex. Para usar Docker en otra máquina hay que preparar allí su propia configuración local y autenticarse con Codex CLI.
 
-Optional limit for quicker test runs:
+## Uso desde terminal
+
+El comando original sigue disponible:
 
 ```bash
-python analyze_channel.py "URL_DEL_CANAL" --limit 25
+python analyze_channel.py "https://www.youtube.com/@canal" --limit 25
 ```
 
-## Output
+Cada ejecución crea una carpeta con fecha y hora dentro de `output/`. Contiene:
 
-Each run creates a timestamped folder inside `output/` containing:
+| Archivo | Contenido |
+| --- | --- |
+| `videos.csv` | Datos de los vídeos para otros programas. |
+| `videos.xlsx` | Libro con datos, resumen, destacados y flojos. |
+| `channel_analysis.json` | Canal, métricas y vídeos en formato estructurado. |
+| `summary.txt` | Resumen legible de métricas y vídeos. |
+| `prompt_analysis.txt` | Instrucciones y datos enviados a Codex al pedir el informe. |
+| `codex_analysis.md` | Informe generado con Codex, si se solicita. |
 
-- `videos.csv`: title, URL, date, views, duration, description, and tags when available.
-- `videos.xlsx`: Excel workbook with video data, summary, top videos, highlighted videos, and weak videos.
-- `channel_analysis.json`: structured channel data, stats, and videos.
-- `summary.txt`: readable summary with median views, top videos, highlighted videos, and weak videos.
-- `prompt_analysis.txt`: Spanish Claude-style prompt with channel metadata, stats, and the full video list.
+La interfaz no borra análisis anteriores. `output/` está excluido de Git.
 
-## Notes
+## Cómo interpretar las cifras
 
-- The tool uses `yt-dlp` to extract channel/video metadata.
-- Channel home URLs are expanded into the videos/shorts tabs so navigation tabs are not treated as videos.
-- Highlighted videos are defined as videos with at least 3x the channel median views.
-- Weak videos are defined as videos with at most 0.5x the channel median views.
-- Some channels or videos may hide fields such as views, dates, or durations.
+Los umbrales de 3× y 0,5× ayudan a encontrar casos para investigar; no demuestran por qué funcionó un vídeo. Un vídeo antiguo ha tenido más tiempo para acumular vistas, y pueden faltar visualizaciones, fechas u otros campos. El informe de Codex interpreta los datos disponibles y puede equivocarse: revisa los vídeos enlazados antes de usar sus conclusiones.
+
+La app consulta contenido público mediante `yt-dlp`. No descarga los vídeos ni accede a cuentas privadas. Al pulsar **Analizar con Codex**, el prompt con metadatos del canal se envía al servicio configurado en Codex CLI. No pulses ese botón si no quieres enviar esos datos.
+
+## Estructura
+
+```text
+analyze_channel.py       Entrada de la CLI original
+src/analyze_channel.py   Extracción, métricas y exportación
+web_app.py               Servidor local y ejecución de Codex
+web/                     Interfaz HTML, CSS y JavaScript
+output/                  Resultados locales (ignorados por Git)
+```
+
+Las pautas de análisis proceden del proyecto hermano `social-content-analysis-skill` (MIT, © 2026 Dario Carmona). Esta integración se centra en canales de YouTube; la skill original también sirve para otras redes y tipos de contenido.
