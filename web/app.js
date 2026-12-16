@@ -20,6 +20,19 @@ function selectTab(name, focus = false, scroll = true) {
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+const resultTabs = ['highlights', 'comparison', 'library'];
+function selectResultTab(name, focus = false) {
+  if (!resultTabs.includes(name)) name = 'highlights';
+  for (const tab of resultTabs) {
+    const selected = tab === name;
+    $(`result-${tab}`).hidden = !selected;
+    $(`result-tab-${tab}`).setAttribute('aria-selected', String(selected));
+    $(`result-tab-${tab}`).tabIndex = selected ? 0 : -1;
+  }
+  sessionStorage.setItem('activeResultTab', name);
+  if (focus) $(`result-tab-${name}`).focus();
+}
+
 function notice(message, error = false) {
   $('notice').textContent = message;
   $('notice').classList.toggle('error', error);
@@ -213,6 +226,7 @@ function renderSummary(data) {
 function render(data) {
   currentData = data;
   $('results').hidden = false;
+  selectResultTab(sessionStorage.getItem('activeResultTab'));
   $('channel-title').textContent = data.channel.title || 'Canal de YouTube';
   $('analysis-channel').textContent = `${data.channel.title || 'Canal de YouTube'} · ${number(data.stats.video_count)} vídeos analizados`;
   $('codex-button').disabled = !!sessionStorage.getItem('activeJob');
@@ -305,6 +319,16 @@ for (const name of ['explore', 'analysis']) {
       event.preventDefault();
       selectTab(name === 'explore' ? 'analysis' : 'explore', true);
     }
+  });
+}
+for (const name of resultTabs) {
+  const tab = $(`result-tab-${name}`);
+  tab.addEventListener('click', () => selectResultTab(name));
+  tab.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = (resultTabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : -1) + resultTabs.length) % resultTabs.length;
+    selectResultTab(resultTabs[next], true);
   });
 }
 $('open-analysis').addEventListener('click', () => selectTab('analysis'));

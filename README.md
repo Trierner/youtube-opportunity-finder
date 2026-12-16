@@ -9,7 +9,7 @@ Aplicación local para explorar un canal público de YouTube y convertir sus dat
 3. Muestra los resultados en una interfaz web local, permite reabrir análisis anteriores y descargar los datos.
 4. Bajo demanda, ejecuta `codex exec` sobre el resumen y la lista de vídeos. Guarda el informe como `codex_analysis.md`.
 
-En **Explorar canal** puedes buscar y filtrar todos los vídeos por antigüedad y duración, ordenarlos por vistas, fecha o rendimiento respecto a su tramo de edad, y comparar medianas entre grupos. En **Análisis** aparecen tres ideas iniciales y el informe completo se abre cuando lo necesites.
+En **Explorar canal**, los resultados se reparten entre las pestañas **Destacados**, **Comparativas** y **Todos los vídeos**. La última permite buscar y filtrar por antigüedad y duración, ordenar por vistas, fecha o rendimiento respecto a su tramo de edad y recorrer la lista sin alargar toda la página. En **Análisis** aparecen tres ideas iniciales y el informe completo se abre cuando lo necesites.
 
 Las pautas incorporadas al prompt piden separar observaciones de hipótesis, citar vídeos concretos, tener en cuenta la antigüedad y los datos ausentes, y proponer ideas originales.
 
