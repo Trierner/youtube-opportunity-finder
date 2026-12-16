@@ -6,10 +6,12 @@ import json
 import os
 import subprocess
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from src.analyze_channel import OUTPUT_ROOT, PROJECT_ROOT, analyze_channel
@@ -17,8 +19,9 @@ from src.analyze_channel import OUTPUT_ROOT, PROJECT_ROOT, analyze_channel
 
 STATIC = PROJECT_ROOT / "web"
 DOWNLOADS = {"videos.csv", "videos.xlsx", "channel_analysis.json", "summary.txt", "prompt_analysis.txt", "codex_analysis.md"}
-JOBS: dict[str, dict[str, str]] = {}
+JOBS: dict[str, dict[str, Any]] = {}
 LOCK = threading.Lock()
+# ponytail: one worker queues heavy analyses; increase only if concurrent channels become necessary.
 WORKERS = ThreadPoolExecutor(max_workers=1)
 
 
@@ -40,33 +43,44 @@ def run_dir(name: str) -> Path:
     return path
 
 
-def submit(task, **kwargs) -> str:
+def submit(kind: str, task: Callable[..., str], **kwargs) -> str:
     job_id = uuid.uuid4().hex
     with LOCK:
-        JOBS[job_id] = {"status": "running"}
+        JOBS[job_id] = {"status": "queued", "kind": kind, "phase": "queued", "detail": "Esperando al trabajo anterior."}
+
+    def progress(phase: str, detail: str) -> None:
+        with LOCK:
+            JOBS[job_id].update(phase=phase, detail=detail)
 
     def work():
+        started = time.monotonic()
+        with LOCK:
+            JOBS[job_id].update(status="running", started=started)
         try:
-            result = task(**kwargs)
+            result = task(progress=progress, **kwargs)
             with LOCK:
-                JOBS[job_id] = {"status": "done", "run": result}
+                JOBS[job_id].update(status="done", phase="done", detail="Proceso completado.", run=result, elapsed=int(time.monotonic() - started))
         except Exception as exc:
             with LOCK:
-                JOBS[job_id] = {"status": "error", "message": str(exc)}
+                JOBS[job_id].update(status="error", detail="El proceso se ha detenido.", message=str(exc), elapsed=int(time.monotonic() - started))
 
     WORKERS.submit(work)
     return job_id
 
 
-def collect(url: str, limit: int | None) -> str:
-    path, _, _ = analyze_channel(url, limit=limit)
+def collect(url: str, limit: int | None, progress: Callable[[str, str], None] | None = None) -> str:
+    path, _, _ = analyze_channel(url, limit=limit, on_status=progress)
     return path.name
 
 
-def analyze_with_codex(name: str) -> str:
+def analyze_with_codex(name: str, progress: Callable[[str, str], None] | None = None) -> str:
+    if progress:
+        progress("prepare", "Leyendo los datos y preparando el prompt del canal.")
     path = run_dir(name)
     prompt = (path / "prompt_analysis.txt").read_text(encoding="utf-8")
     output = path / "codex_analysis.md"
+    if progress:
+        progress("generate", "Codex está redactando el informe. Esta fase puede tardar varios minutos.")
     try:
         result = subprocess.run(
             ["codex", "exec", "--ignore-user-config", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "-o", str(output), "-"],
@@ -86,6 +100,8 @@ def analyze_with_codex(name: str) -> str:
             raise RuntimeError("El modelo de Codex no está disponible. Actualiza Codex CLI con `codex update` y vuelve a intentarlo.")
         lines = [line[:240] for line in (result.stderr or result.stdout).splitlines() if line.strip()]
         raise RuntimeError("Codex no pudo generar el informe. " + (lines[-1] if lines else "Comprueba `codex login status`."))
+    if progress:
+        progress("save", "Informe guardado y listo para consultar.")
     return name
 
 
@@ -115,7 +131,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, {"runs": runs})
             if len(parts) == 3 and parts[:2] == ["api", "jobs"]:
                 with LOCK:
-                    job = JOBS.get(parts[2])
+                    job = dict(JOBS[parts[2]]) if parts[2] in JOBS else None
+                if job:
+                    started = job.pop("started", None)
+                    if started is not None and job["status"] == "running":
+                        job["elapsed"] = int(time.monotonic() - started)
                 return self.json(200 if job else 404, job or {"error": "Trabajo no encontrado."})
             if len(parts) == 3 and parts[:2] == ["api", "runs"]:
                 path = run_dir(parts[2])
@@ -149,11 +169,11 @@ class Handler(BaseHTTPRequestHandler):
                 limit = data.get("limit")
                 if limit is not None and (type(limit) is not int or not 1 <= limit <= 500):
                     raise ValueError("El límite debe estar entre 1 y 500.")
-                return self.json(202, {"job": submit(collect, url=url, limit=limit)})
+                return self.json(202, {"job": submit("collect", collect, url=url, limit=limit)})
             if self.path == "/api/codex":
                 name = data.get("run", "")
                 run_dir(name)
-                return self.json(202, {"job": submit(analyze_with_codex, name=name)})
+                return self.json(202, {"job": submit("codex", analyze_with_codex, name=name)})
             self.json(404, {"error": "Ruta no encontrada."})
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.json(400, {"error": str(exc)})

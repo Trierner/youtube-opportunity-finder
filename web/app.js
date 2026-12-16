@@ -1,6 +1,10 @@
 const $ = (id) => document.getElementById(id);
 let currentRun = null;
 const number = (value) => new Intl.NumberFormat('es-ES').format(value ?? 0);
+const steps = {
+  collect: [['connect', 'Conexión'], ['fetch', 'Lectura de vídeos'], ['prepare', 'Métricas'], ['save', 'Exportación']],
+  codex: [['prepare', 'Preparación'], ['generate', 'Informe de Codex'], ['save', 'Guardado']]
+};
 
 function notice(message, error = false) {
   $('notice').textContent = message;
@@ -15,15 +19,47 @@ async function request(path, options) {
   return data;
 }
 
-async function job(path, body, progress) {
-  const { job: id } = await request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  notice(progress);
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const state = await request(`/api/jobs/${id}`);
-    if (state.status === 'error') throw new Error(state.message);
-    if (state.status === 'done') return state.run;
+function showProgress(state) {
+  $('progress').hidden = false;
+  $('progress').classList.toggle('error', state.status === 'error');
+  $('progress-kicker').textContent = state.status === 'done' ? 'PROCESO FINALIZADO' : state.status === 'error' ? 'PROCESO DETENIDO' : 'PROCESO EN CURSO';
+  $('collect-button').disabled = ['queued', 'running'].includes(state.status);
+  $('codex-button').disabled = ['queued', 'running'].includes(state.status);
+  $('progress-title').textContent = state.status === 'done' ? 'Proceso completado' : state.status === 'queued' ? 'En cola' : state.kind === 'codex' ? 'Generando informe' : 'Recopilando canal';
+  const seconds = state.elapsed || 0;
+  $('progress-time').textContent = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+  $('progress-detail').textContent = state.status === 'error' ? state.message : state.detail;
+  const items = steps[state.kind] || [];
+  const active = items.findIndex(([key]) => key === state.phase);
+  const root = $('progress-steps');
+  root.replaceChildren();
+  for (const [index, [, label]] of items.entries()) {
+    const item = document.createElement('li');
+    item.textContent = label;
+    item.className = state.status === 'done' || index < active ? 'done' : index === active ? 'current' : '';
+    root.append(item);
   }
+}
+
+async function watchJob(id) {
+  for (;;) {
+    const state = await request(`/api/jobs/${id}`);
+    showProgress(state);
+    if (state.status === 'error' || state.status === 'done') {
+      sessionStorage.removeItem('activeJob');
+      if (state.status === 'error') throw new Error(state.message);
+      return state.run;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+async function job(path, body, kind) {
+  const { job: id } = await request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  sessionStorage.setItem('activeJob', JSON.stringify({ id, kind, run: body.run || null }));
+  showProgress({ kind, status: 'queued', phase: 'queued', detail: 'Esperando a que comience el trabajo.', elapsed: 0 });
+  $('progress').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return watchJob(id);
 }
 
 function add(parent, tag, className, value) {
@@ -156,7 +192,7 @@ $('collect-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   try {
     const limitText = $('limit').value.trim();
-    const name = await job('/api/collect', { url: $('channel-url').value.trim(), limit: limitText ? Number(limitText) : null }, 'Recopilando vídeos y calculando métricas. Esto puede tardar varios minutos…');
+    const name = await job('/api/collect', { url: $('channel-url').value.trim(), limit: limitText ? Number(limitText) : null }, 'collect');
     await history();
     await loadRun(name);
     notice('Datos listos. Puedes revisar el canal o generar el informe con Codex.');
@@ -170,7 +206,7 @@ $('codex-button').addEventListener('click', async () => {
   button.disabled = true;
   $('report-state').textContent = 'Analizando…';
   try {
-    await job('/api/codex', { run: currentRun }, 'Codex está preparando el informe a partir de los datos del canal…');
+    await job('/api/codex', { run: currentRun }, 'codex');
     await loadRun(currentRun);
     notice('Informe de Codex completado.');
   } catch (error) { $('report-state').textContent = 'Error'; notice(error.message, true); }
@@ -178,3 +214,14 @@ $('codex-button').addEventListener('click', async () => {
 });
 
 history().catch((error) => notice(error.message, true));
+const pending = sessionStorage.getItem('activeJob');
+if (pending) {
+  const active = JSON.parse(pending);
+  showProgress({ kind: active.kind, status: 'queued', phase: 'queued', detail: 'Recuperando el estado del trabajo.', elapsed: 0 });
+  $('progress').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  watchJob(active.id).then(async (name) => {
+    await history();
+    await loadRun(active.kind === 'codex' ? active.run : name);
+    notice('Proceso completado.');
+  }).catch((error) => { sessionStorage.removeItem('activeJob'); notice(error.message, true); });
+}

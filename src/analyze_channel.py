@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, Callable
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +35,11 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def fetch_channel(channel_url: str, limit: int | None = None) -> dict[str, Any]:
+def fetch_channel(
+    channel_url: str,
+    limit: int | None = None,
+    on_status: Callable[[str, str], None] | None = None,
+) -> dict[str, Any]:
     try:
         from yt_dlp import YoutubeDL
     except ModuleNotFoundError as exc:
@@ -53,10 +57,12 @@ def fetch_channel(channel_url: str, limit: int | None = None) -> dict[str, Any]:
         ydl_opts["playlistend"] = limit
 
     with YoutubeDL(ydl_opts) as ydl:
+        if on_status:
+            on_status("fetch", "Leyendo el canal y los metadatos de sus vídeos. En canales grandes puede tardar varios minutos.")
         info = ydl.extract_info(channel_url, download=False)
 
         if info:
-            info = expand_channel_tabs(info, ydl, channel_url, limit)
+            info = expand_channel_tabs(info, ydl, channel_url, limit, on_status)
 
     if not info:
         raise RuntimeError("yt-dlp did not return channel data.")
@@ -69,6 +75,7 @@ def expand_channel_tabs(
     ydl: Any,
     channel_url: str,
     limit: int | None = None,
+    on_status: Callable[[str, str], None] | None = None,
 ) -> dict[str, Any]:
     entries = collect_entries(info)
 
@@ -81,6 +88,8 @@ def expand_channel_tabs(
 
     expanded_entries: list[dict[str, Any]] = []
     for tab_url in tab_urls:
+        if on_status:
+            on_status("fetch", f"Leyendo la pestaña {tab_url.rsplit('/', 1)[-1]} del canal.")
         tab_info = ydl.extract_info(tab_url, download=False)
         expanded_entries.extend(collect_entries(tab_info or {}))
 
@@ -522,10 +531,15 @@ def main() -> int:
 
 
 def analyze_channel(
-    channel_url: str, output_dir: Path = OUTPUT_ROOT, limit: int | None = None
+    channel_url: str,
+    output_dir: Path = OUTPUT_ROOT,
+    limit: int | None = None,
+    on_status: Callable[[str, str], None] | None = None,
 ) -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    channel_info = fetch_channel(channel_url, limit)
+    if on_status:
+        on_status("connect", "Conectando con el canal público de YouTube.")
+    channel_info = fetch_channel(channel_url, limit, on_status)
     entries = collect_entries(channel_info)
     videos = [normalize_video(entry) for entry in entries if is_video_entry(entry)]
     videos = [video for video in videos if video["url"]]
@@ -533,8 +547,12 @@ def analyze_channel(
     if not videos:
         raise RuntimeError("No videos were found for the provided channel URL.")
 
+    if on_status:
+        on_status("prepare", f"Organizando {len(videos)} vídeos y calculando sus métricas.")
     stats = build_stats(videos)
     run_dir = create_run_dir(output_dir, channel_info.get("title"))
+    if on_status:
+        on_status("save", "Guardando CSV, Excel, JSON y resumen del canal.")
     write_outputs(run_dir, channel_url, channel_info, videos, stats)
     return run_dir, stats, videos
 

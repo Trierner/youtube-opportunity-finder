@@ -26,6 +26,11 @@
         <section class="search-panel" aria-labelledby="search-heading"><div class="search-top"><div><div class="section-kicker">01 / EMPEZAR</div><h2 id="search-heading">Analiza un canal de YouTube</h2></div><span class="search-badge">Sin API key de YouTube</span></div><form id="collect-form"><label for="channel-url">URL del canal</label><div class="input-row"><div class="input-wrap"><span class="input-icon">▶</span><input id="channel-url" type="url" required placeholder="https://www.youtube.com/@nombre-del-canal" autocomplete="url"></div><button id="collect-button" type="submit">Explorar canal <span aria-hidden="true">↗</span></button></div><div class="form-bottom"><span>Pega un canal público. La extracción puede tardar varios minutos.</span><label class="limit-control">Máx. vídeos <input id="limit" type="number" min="1" max="500" placeholder="Todos"></label></div></form></section>
 
         <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+        <section id="progress" class="progress-panel" aria-labelledby="progress-title" hidden>
+          <div class="progress-head"><div><div id="progress-kicker" class="section-kicker">PROCESO EN CURSO</div><h2 id="progress-title">Preparando análisis</h2></div><span id="progress-time" class="progress-time">0 s</span></div>
+          <ol id="progress-steps" class="progress-steps"></ol>
+          <p id="progress-detail" class="progress-detail" role="status" aria-live="polite"></p>
+        </section>
 
         <section id="results" class="results" hidden>
           <div class="results-heading"><div><div class="section-kicker">02 / RESULTADOS</div><h2 id="channel-title">Canal</h2><a id="channel-link" href="#" target="_blank" rel="noopener noreferrer">Ver canal ↗</a></div><div class="results-actions"><button id="codex-button" class="codex-button" type="button"><span class="sparkle">✳</span> Analizar con Codex <span aria-hidden="true">↗</span></button></div></div>

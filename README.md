@@ -29,6 +29,8 @@ python web_app.py
 
 Abre **http://127.0.0.1:8765**. Pega la URL de un canal público, pulsa **Explorar canal** y, cuando termine la extracción, pulsa **Analizar con Codex**. Puedes limitar el número de vídeos para probar más rápido. Los análisis anteriores aparecen en la barra lateral.
 
+Durante cada trabajo, la interfaz muestra la fase actual, una descripción y el tiempo transcurrido. La extracción pasa por conexión, lectura de vídeos, cálculo de métricas y exportación; Codex pasa por preparación, generación y guardado. No se muestra un porcentaje porque `yt-dlp` y Codex no informan del número total de pasos internos. Si recargas la página, la interfaz recupera el trabajo en curso mientras el servidor siga activo.
+
 En ejecución directa, la web solo escucha en `127.0.0.1`; no queda expuesta en la red local. Detén el servidor con `Ctrl+C`.
 
 La app ejecuta Codex en modo de solo lectura y sin cargar la configuración personal del CLI, para que un modelo configurado para otros proyectos no bloquee el informe. Si Codex indica que el modelo no está disponible, ejecuta `codex update`.
